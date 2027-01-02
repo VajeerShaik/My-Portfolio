@@ -440,3 +440,36 @@ INSERT INTO public.social_links (id, platform, label, url, icon, is_placeholder,
   ('30000000-0000-0000-0000-000000000003', 'Email', 'Send an Email', 'mailto:your.email@example.com', 'Mail', true, 2),
   ('30000000-0000-0000-0000-000000000004', 'Instagram', 'Follow on Instagram', 'https://instagram.com/your-handle', 'Instagram', true, 3)
 ON CONFLICT (id) DO NOTHING;
+
+-- -----------------------------------------------------------------------------
+-- 6. REALTIME PUBLICATION (LIVE SYNC ACROSS ALL DEVICES)
+-- -----------------------------------------------------------------------------
+-- Enables instant cross-device updates for public portfolio content.
+-- Note: contact_messages is intentionally EXCLUDED for privacy.
+DO $$
+DECLARE
+  tbl text;
+  public_tables text[] := ARRAY[
+    'profiles',
+    'skill_categories',
+    'skills',
+    'projects',
+    'learning_journey',
+    'education',
+    'certifications',
+    'resumes',
+    'social_links',
+    'custom_sections'
+  ];
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    FOREACH tbl IN ARRAY public_tables LOOP
+      BEGIN
+        EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', tbl);
+      EXCEPTION WHEN duplicate_object THEN
+        NULL;
+      END;
+    END LOOP;
+  END IF;
+END;
+$$;

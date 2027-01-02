@@ -190,9 +190,9 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const fetchSupabaseData = useCallback(async (activeUser: User | null) => {
+  const fetchSupabaseData = useCallback(async (activeUser: User | null, silent = false) => {
     if (!supabase) return;
-    setIsLoading(true);
+    if (!silent) setIsLoading(true);
     setDataError(null);
     try {
       const [
@@ -281,7 +281,7 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
           : "Unable to load portfolio data from Supabase."
       );
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, []);
 
@@ -309,6 +309,61 @@ export function PortfolioProvider({ children }: { children: React.ReactNode }) {
       listener.subscription.unsubscribe();
     };
   }, [fetchSupabaseData]);
+
+  // Live cross-device sync: refresh automatically when another device updates Supabase
+  // or when the user returns to this browser tab.
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+
+    const client = supabase;
+    const syncTables = [
+      "profiles",
+      "skill_categories",
+      "skills",
+      "projects",
+      "learning_journey",
+      "education",
+      "certifications",
+      "resumes",
+      "social_links",
+      "custom_sections",
+    ];
+
+    let syncTimer: number | undefined;
+    const scheduleSilentSync = () => {
+      window.clearTimeout(syncTimer);
+      syncTimer = window.setTimeout(() => {
+        fetchSupabaseData(user, true);
+      }, 250);
+    };
+
+    const channel = client.channel("portfolio-live-sync");
+    for (const table of syncTables) {
+      channel.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table },
+        scheduleSilentSync
+      );
+    }
+    channel.subscribe();
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchSupabaseData(user, true);
+      }
+    };
+    const onFocus = () => fetchSupabaseData(user, true);
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      window.clearTimeout(syncTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
+      client.removeChannel(channel);
+    };
+  }, [fetchSupabaseData, user]);
 
   // Open login modal automatically if URL path is /login or hash is #/login
   useEffect(() => {
